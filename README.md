@@ -41,11 +41,14 @@ python3 funding_spread.py --compare snapshot.json       # new / gone / persistin
 python3 funding_spread.py --hold-days 3 --slippage-bps 3 --min-net-apr 20
 python3 funding_spread.py --venue-fee-bps hyperliquid=2.5,gate=5,aster=4,dydx=5
 python3 funding_spread.py --alert-net-apr 30 --webhook-url "$HOOK" --webhook-format discord
+python3 funding_spread.py --watch 300 --alert-net-apr 30 --webhook-format telegram \
+    --webhook-url "https://api.telegram.org/bot<TOKEN>/sendMessage" \
+    --telegram-chat-id <CHAT_ID>   # your own bot; token stays in your URL/env
 python3 funding_spread.py --watch 300 --alert-net-apr 30   # monitor; pages only on newly-crossing pairs
 python3 funding_spread.py --alert-apr 50       # exit 3 if a verified-clean pair >= 50% gross APR (cron alert)
 python3 funding_spread.py --notional 50000 --fee-bps 4 --min-volume 1000000
 python3 funding_spread.py --fixture examples/fixture.json   # offline demo
-python3 -m unittest discover -s tests          # 39 tests
+python3 -m unittest discover -s tests          # 42 tests
 ```
 
 Exit codes: `0` ok · `1` no venue reachable · `2` bad arguments,
@@ -68,7 +71,10 @@ unreadable `--fixture`/`--compare`, or unwritable `--save` ·
 - **Alerts**: `--alert-net-apr` / `--alert-apr` exit 3 on
   verified-clean pairs only; `--webhook-url` (or
   `FUNDING_SPREAD_WEBHOOK`) POSTs the alert to your own
-  Discord/Slack/bot endpoint (`--webhook-format`); `--watch SECONDS`
+  Discord/Slack endpoint, or your own **Telegram bot**
+  (`--webhook-format telegram --telegram-chat-id <id>`, Bot API
+  `sendMessage` payload, 4096-char cap; misconfiguration fails at
+  startup, not when the first alert fires); `--watch SECONDS`
   rescans and pages only when a pair *newly* crosses, so a persistent
   spread doesn't spam you every interval.
 - Break-even days = round-trip cost ÷ daily carry.
@@ -103,9 +109,9 @@ unreadable `--fixture`/`--compare`, or unwritable `--save` ·
   delta in percentage points. Persistence across runs is the cheapest
   signal that a spread is real carry, not a one-interval blip.
 
-## Verified / 已验证（2026-12-18）
+## Verified / 已验证
 
-- 39 unit tests pass (APR normalization, multiplier handling incl. the
+- 42 unit tests pass (APR normalization, multiplier handling incl. the
   KAVA-not-kAVA and 1M-multiplier cases, parsers incl. next-settlement
   fields and corrupt-row handling, direction/carry/break-even math,
   basis flagging incl. unknown-basis ordering and alert exclusion,
@@ -120,6 +126,13 @@ unreadable `--fixture`/`--compare`, or unwritable `--save` ·
   reported 108 persisting, 0 new, 0 gone.
 - Live run v0.3 (2026-12-19): 4 venues OK, 1,920 quotes, 114 spreads,
   zero pairs on assumed intervals / stale settlements / unknown volume.
+- v0.5 (2026-12-19): Telegram bot alerts (`--webhook-format telegram`
+  + `--telegram-chat-id`, env `FUNDING_SPREAD_TELEGRAM_CHAT_ID`);
+  42 tests pass; telegram-format delivery verified end-to-end against
+  a local receiver standing in for `api.telegram.org` (no real bot
+  token was used); live scan same day: Gate/Aster/dYdX OK, Hyperliquid
+  truncated (`IncompleteRead`) after retries and was reported as a
+  venue error while the other venues still ranked.
 - v0.4 (2026-12-19): net APR + webhook/watch alerts; 39 tests pass;
   live 4-venue scan with per-venue fees + 3bps slippage ranked by net;
   webhook verified against a local receiver (Discord format, exit 3);
@@ -161,9 +174,11 @@ unreadable `--fixture`/`--compare`, or unwritable `--save` ·
    persisted, realized vs. quoted carry) become a sellable backtest
    dataset no free dashboard gives away.
 
-No step above has been executed: nothing is published, no account was
-registered, nobody was contacted. Publishing and any pricing decision
-are owner steps.
+Step 1 is live (this repo, donations in Support below). Steps 2–3 are
+not built yet — if you want hosted Telegram/Discord alerts or the
+snapshot dataset and would pay in USDC, open an issue saying which;
+that demand signal decides whether they get built. No account or
+prepayment is asked for here.
 
 ## AI disclosure / AI 披露
 

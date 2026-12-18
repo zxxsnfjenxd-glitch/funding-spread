@@ -15,6 +15,9 @@
 - **默认分支**：`main`；建议开启 Issues，关闭 Wiki/Projects
 
 ## CHANGELOG 追加
+### v0.5.0 — 2026-12-19
+- Telegram 告警：--webhook-format telegram + --telegram-chat-id（或环境变量 FUNDING_SPREAD_TELEGRAM_CHAT_ID），用户自有 bot 的 sendMessage 端点，token 只在用户自己的 URL 里；配置错误启动即报错
+- 测试 39→42 全过；telegram 格式对本地接收端端到端验通（未用真实 bot token）；实网扫描 Gate/Aster/dYdX 正常、Hyperliquid 截断重试后报 venue error 其余照常排行
 ### v0.4.0 — 2026-12-19
 - 净费率差异化：net APR（往返手续费+滑点按 --hold-days 摊销）、逐所费率 --venue-fee-bps、按净值排序、--min-net-apr 过滤
 - 告警差异化：--alert-net-apr、--webhook-url 推送（generic/discord/slack）、--watch 监控只报新穿越不刷屏

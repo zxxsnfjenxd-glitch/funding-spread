@@ -24,6 +24,9 @@ Usage:
     python3 funding_spread.py --hold-days 3 --slippage-bps 3 --min-net-apr 20
     python3 funding_spread.py --alert-net-apr 30 --webhook-url $HOOK  # push alert
     python3 funding_spread.py --watch 300 --alert-net-apr 30          # monitor, deduped
+    python3 funding_spread.py --alert-net-apr 30 --webhook-format telegram \
+        --webhook-url "https://api.telegram.org/bot<TOKEN>/sendMessage" \
+        --telegram-chat-id <CHAT_ID>   # your own bot; token stays in your URL
 """
 import argparse
 import json
@@ -34,8 +37,8 @@ import sys
 import time
 import urllib.request
 
-VERSION = "0.4.0"
-USER_AGENT = "funding-spread/0.4 (read-only public market data)"
+VERSION = "0.5.0"
+USER_AGENT = "funding-spread/0.5 (read-only public market data)"
 
 # ---------------------------------------------------------------------------
 # Symbol normalization
@@ -647,15 +650,26 @@ def alert_text(hits):
     return "\n".join(lines)
 
 
-def send_webhook(url, hits, fmt="generic", timeout=15):
-    """POST an alert to the user's own webhook (Discord/Slack/own bot).
+def send_webhook(url, hits, fmt="generic", timeout=15,
+                 telegram_chat_id=None):
+    """POST an alert to the user's own webhook (Telegram/Discord/Slack).
 
     Only ever called with a URL the user passed on the command line;
     the tool has no default destination and sends no keys or balances,
-    just the public spread rows that crossed the threshold.
+    just the public spread rows that crossed the threshold. For
+    Telegram the URL is the user's own bot endpoint
+    (https://api.telegram.org/bot<TOKEN>/sendMessage) and the chat id
+    is theirs: the token never leaves their command line / environment.
     """
     text = alert_text(hits)
-    if fmt == "discord":
+    if fmt == "telegram":
+        if telegram_chat_id in (None, ""):
+            raise ValueError("telegram format needs a chat id "
+                             "(--telegram-chat-id)")
+        # Bot API sendMessage: text capped at 4096 chars.
+        payload = {"chat_id": telegram_chat_id, "text": text[:4096],
+                   "disable_web_page_preview": True}
+    elif fmt == "discord":
         payload = {"content": text[:1900]}
     elif fmt == "slack":
         payload = {"text": text}
@@ -734,8 +748,14 @@ def main(argv=None):
                     help="POST alerts to your own webhook (Discord/Slack/"
                          "own bot); or set FUNDING_SPREAD_WEBHOOK")
     ap.add_argument("--webhook-format", choices=("generic", "discord",
-                                                 "slack"),
+                                                 "slack", "telegram"),
                     default="generic")
+    ap.add_argument("--telegram-chat-id",
+                    default=os.environ.get(
+                        "FUNDING_SPREAD_TELEGRAM_CHAT_ID"),
+                    help="chat id for --webhook-format telegram (your "
+                         "own bot); or set "
+                         "FUNDING_SPREAD_TELEGRAM_CHAT_ID")
     ap.add_argument("--watch", type=float, default=None, metavar="SECONDS",
                     help="rescan every SECONDS; alert only on pairs newly "
                          "crossing the threshold (Ctrl-C to stop)")
@@ -802,6 +822,18 @@ def main(argv=None):
     if args.webhook_url and not args.webhook_url.startswith(
             ("https://", "http://")):
         ap.error("--webhook-url must be http(s)")
+    if args.webhook_format == "telegram":
+        # Fail at startup, not at 3am when the first alert fires.
+        if not args.webhook_url:
+            ap.error("--webhook-format telegram needs --webhook-url "
+                     "https://api.telegram.org/bot<TOKEN>/sendMessage "
+                     "(your own bot)")
+        if not args.telegram_chat_id:
+            ap.error("--webhook-format telegram needs "
+                     "--telegram-chat-id")
+    elif args.telegram_chat_id:
+        ap.error("--telegram-chat-id only applies with "
+                 "--webhook-format telegram")
     # Per-venue fee overrides: venue=bps pairs, venue must be known.
     args.venue_fee_map = {}
     for part in args.venue_fee_bps.split(","):
@@ -934,7 +966,8 @@ def scan_once(args, venues, seen_alert_keys):
         fresh = hits
     if fresh and args.webhook_url:
         try:
-            send_webhook(args.webhook_url, fresh, args.webhook_format)
+            send_webhook(args.webhook_url, fresh, args.webhook_format,
+                         telegram_chat_id=args.telegram_chat_id)
         except Exception as exc:
             print(f"warning: webhook failed: {type(exc).__name__}: {exc}",
                   file=sys.stderr)

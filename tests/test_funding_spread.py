@@ -552,3 +552,62 @@ class TestNetAndAlerts(unittest.TestCase):
                                 "https://example.invalid/h"])
         self.assertEqual(code, 3)
         self.assertEqual(len(sent), 1)  # same pairs: page once
+
+
+class TestTelegramAlerts(unittest.TestCase):
+    """v0.5: Telegram is where funding traders actually read alerts."""
+
+    def _pair(self):
+        qs = [fs.Quote("gate", "BTC", 0.0003, 8, mark=100,
+                       volume24h_usd=10**7),
+              fs.Quote("aster", "BTC", 0.0001, 8, mark=100,
+                       volume24h_usd=10**7)]
+        return fs.find_spreads(qs, notional=10000)[0]
+
+    def test_telegram_payload_shape(self):
+        import io
+        from unittest import mock
+        captured = {}
+
+        class Resp(io.BytesIO):
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+
+        def fake_open(req, timeout=None):
+            captured["body"] = json.loads(req.data)
+            return Resp(b'{"ok":true}')
+
+        with mock.patch("urllib.request.urlopen", fake_open):
+            status = fs.send_webhook(
+                "https://api.telegram.org/botX/sendMessage",
+                [self._pair()], fmt="telegram",
+                telegram_chat_id="-100123")
+        self.assertEqual(status, 200)
+        self.assertEqual(captured["body"]["chat_id"], "-100123")
+        self.assertIn("BTC", captured["body"]["text"])
+        self.assertLessEqual(len(captured["body"]["text"]), 4096)
+        self.assertTrue(captured["body"]["disable_web_page_preview"])
+
+    def test_telegram_needs_chat_id(self):
+        with self.assertRaises(ValueError):
+            fs.send_webhook("https://api.telegram.org/botX/sendMessage",
+                            [self._pair()], fmt="telegram")
+
+    def test_cli_telegram_validation_fails_fast(self):
+        import io
+        from contextlib import redirect_stderr
+        bad = [
+            # telegram without bot URL
+            ["--fixture", FIXTURE, "--webhook-format", "telegram",
+             "--telegram-chat-id", "1"],
+            # telegram without chat id
+            ["--fixture", FIXTURE, "--webhook-format", "telegram",
+             "--webhook-url", "https://api.telegram.org/botX/sendMessage"],
+            # chat id with the wrong format is a typo, not a no-op
+            ["--fixture", FIXTURE, "--telegram-chat-id", "1"],
+        ]
+        for argv in bad:
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    fs.main(argv)
