@@ -5,9 +5,10 @@ zero-dependency Python. Pulls public (no API key, no account) funding
 data from Hyperliquid, Gate.io, Aster and dYdX, normalizes each venue's
 funding interval (1h / 4h / 8h) onto one simple-APR scale, and ranks
 delta-neutral carry pairs — short the venue paying the highest funding,
-long the venue charging the lowest — with estimated daily carry,
-round-trip taker-fee cost, break-even days, a liquidity filter and a
-mark-price divergence (basis-risk) flag.
+long the venue charging the lowest — with **net APR** (gross minus round-trip fees + slippage amortized
+over your hold), break-even days, a liquidity filter, a mark-price
+divergence (basis-risk) flag, and **push alerts** (webhook / watch
+mode) — the two things free funding tables don't give you.
 
 跨所永续合约**资金费率价差扫描器**：只读、零依赖、无需 API key。
 把 Hyperliquid / Gate / Aster / dYdX 四个场所不同结算周期（1h/4h/8h）
@@ -37,24 +38,43 @@ python3 funding_spread.py                      # live scan (4 venues)
 python3 funding_spread.py --top 10 --min-spread-apr 20
 python3 funding_spread.py --json --save snapshot.json   # snapshot = full ranking, not just --top
 python3 funding_spread.py --compare snapshot.json       # new / gone / persisting vs previous run
-python3 funding_spread.py --alert-apr 50       # exit 3 if a verified-clean pair >= 50% APR (cron alert)
+python3 funding_spread.py --hold-days 3 --slippage-bps 3 --min-net-apr 20
+python3 funding_spread.py --venue-fee-bps hyperliquid=2.5,gate=5,aster=4,dydx=5
+python3 funding_spread.py --alert-net-apr 30 --webhook-url "$HOOK" --webhook-format discord
+python3 funding_spread.py --watch 300 --alert-net-apr 30   # monitor; pages only on newly-crossing pairs
+python3 funding_spread.py --alert-apr 50       # exit 3 if a verified-clean pair >= 50% gross APR (cron alert)
 python3 funding_spread.py --notional 50000 --fee-bps 4 --min-volume 1000000
 python3 funding_spread.py --fixture examples/fixture.json   # offline demo
-python3 -m unittest discover -s tests          # 24 tests
+python3 -m unittest discover -s tests          # 39 tests
 ```
 
-Exit codes: `0` ok · `1` no venue reachable · `2` bad arguments or
-unreadable `--compare` snapshot · `3` alert threshold hit.
+Exit codes: `0` ok · `1` no venue reachable · `2` bad arguments,
+unreadable `--fixture`/`--compare`, or unwritable `--save` ·
+`3` alert threshold hit.
 
 ## How the math works / 计算方式
 
 - APR = per-interval rate × (24 ÷ interval hours) × 365 × 100
   (simple, non-compounded; 0.01%/8h → 10.95% APR).
 - Daily carry = notional × spread APR ÷ 365.
-- Round-trip cost = 4 taker fills (open+close, both legs) × `--fee-bps`.
+- Round-trip cost = 2 fills per leg × (venue fee + `--slippage-bps`);
+  `--venue-fee-bps` overrides the flat `--fee-bps` per venue.
+- **Net APR** = gross spread − round-trip cost amortized over
+  `--hold-days` (default 7). Ranking and `--min-net-apr` /
+  `--alert-net-apr` use net, because a pair you must churn daily can
+  be gross-positive and net-negative — free tables (and gross-ranked
+  paid ones) hide that. Each pair reports `net_apr_pct`,
+  `net_daily_usd`, `net_carry_hold_usd`, `cost_bps_round_trip`.
+- **Alerts**: `--alert-net-apr` / `--alert-apr` exit 3 on
+  verified-clean pairs only; `--webhook-url` (or
+  `FUNDING_SPREAD_WEBHOOK`) POSTs the alert to your own
+  Discord/Slack/bot endpoint (`--webhook-format`); `--watch SECONDS`
+  rescans and pages only when a pair *newly* crosses, so a persistent
+  spread doesn't spam you every interval.
 - Break-even days = round-trip cost ÷ daily carry.
-- Contract multipliers are canonicalized (`kPEPE` = `1000PEPE` = `PEPE`)
-  and mark prices divided accordingly before the basis check.
+- Contract multipliers are canonicalized (`kPEPE` = `1000PEPE` = `PEPE`,
+  `1MBABYDOGE` = `BABYDOGE`) and mark prices divided accordingly before
+  the basis check.
 - Legs with known 24h volume below `--min-volume` (default $100k) are
   dropped; pairs whose marks diverge > `--max-basis-pct` (default 2%)
   are flagged `!BASIS` and sorted last — extreme funding on a dead or
@@ -68,9 +88,15 @@ unreadable `--compare` snapshot · `3` alert threshold hit.
   never synthesized.
 - Pairs whose basis cannot be checked (a leg has no mark) are flagged
   `!NOBASIS`, sorted between clean and `!BASIS` pairs, and never trigger
-  `--alert-apr`: unverifiable is not verified-clean. Each pair also
-  reports `min_leg_volume_usd` / `volume_unknown` (unknown-volume legs
-  pass `--min-volume` unverified, and now say so).
+  `--alert-apr`: unverifiable is not verified-clean. The same alert
+  exclusion applies to stale settlements (that rate already paid out),
+  assumed intervals (`!INT`: payload carried no funding interval, so
+  the APR scale itself is unverified) and, when a `--min-volume` floor
+  is set, unknown leg volume. Each pair also reports
+  `min_leg_volume_usd` / `volume_unknown`, `interval_assumed` and
+  `settlement_unknown`. If an enrichment endpoint (Gate tickers, Aster
+  fundingInfo/ticker) fails, the venue degrades to those flags instead
+  of disappearing from the scan.
 - `--save` writes the **full** ranking (`spreads_total` included);
   `--compare <snapshot>` diffs the current run against it by
   (coin, short venue, long venue) — new / gone / persisting with spread
@@ -79,17 +105,26 @@ unreadable `--compare` snapshot · `3` alert threshold hit.
 
 ## Verified / 已验证（2026-12-18）
 
-- 24 unit tests pass (APR normalization, multiplier handling incl. the
-  KAVA-not-kAVA edge case, parsers incl. next-settlement fields,
-  direction/carry/break-even math, basis flagging incl. unknown-basis
-  ordering and alert exclusion, liquidity filter, duplicate-listing
-  choice, snapshot compare, CLI exit codes and argument validation).
+- 39 unit tests pass (APR normalization, multiplier handling incl. the
+  KAVA-not-kAVA and 1M-multiplier cases, parsers incl. next-settlement
+  fields and corrupt-row handling, direction/carry/break-even math,
+  basis flagging incl. unknown-basis ordering and alert exclusion,
+  liquidity filter, duplicate-listing choice, snapshot compare incl.
+  malformed-snapshot rejection, degraded enrichment endpoints, CLI
+  exit codes and finite-number argument validation).
 - Live run from the build machine (v0.1): all 4 venues OK, 1,920 quotes,
   ranked table produced; snapshot in `examples/live-snapshot.json`.
 - Live run v0.2 (2026-12-18): 4 venues OK, 1,920 quotes, 108 spreads in
   the saved full ranking; venue-reported next settlement known for
   105/108 pairs; `--compare` against the just-saved snapshot correctly
   reported 108 persisting, 0 new, 0 gone.
+- Live run v0.3 (2026-12-19): 4 venues OK, 1,920 quotes, 114 spreads,
+  zero pairs on assumed intervals / stale settlements / unknown volume.
+- v0.4 (2026-12-19): net APR + webhook/watch alerts; 39 tests pass;
+  live 4-venue scan with per-venue fees + 3bps slippage ranked by net;
+  webhook verified against a local receiver (Discord format, exit 3);
+  transient truncated venue responses now retry instead of dropping
+  the venue.
 - Binance (HTTP 451) and Bybit (HTTP 403) public endpoints were blocked
   from this network, so they are **not** included yet — adding them is
   a parser + fixture away and is the first roadmap item.
@@ -101,7 +136,8 @@ unreadable `--compare` snapshot · `3` alert threshold hit.
   of one interval, not a forecast or a promise of carry.
 - No order-book depth/slippage model yet: carry is gross of slippage,
   borrow/margin costs, transfer fees and liquidation risk on either leg.
-- Taker fee is a single configurable assumption, not per-venue VIP tiers.
+- Fees/slippage are configurable assumptions (flat or per-venue), not
+  your actual VIP tier or live book depth.
 - Next-settlement times are only as good as venue payloads: Gate/Aster
   report them, Hyperliquid/dYdX legs are `null`; `hours_to_next_settlement`
   is the earlier *known* leg, so with one unknown leg the true first
@@ -114,9 +150,8 @@ unreadable `--compare` snapshot · `3` alert threshold hit.
 
 ## Monetization path / 变现路径
 
-1. **Open-source core (this repo)** — build trust/stars; crypto donation
-   address to be added by the owner at publish time (placeholder:
-   `<OWNER_TO_FILL_AT_PUBLISH>`).
+1. **Open-source core (this repo)** — build trust/stars; crypto
+   donations welcome (see Support below).
 2. **Hosted alert/API tier paid in USDC** — e.g. per-call x402 pricing
    or a flat monthly USDC subscription for threshold alerts + historical
    spread snapshots (the `--save` snapshot format is the seed of the
@@ -127,8 +162,8 @@ unreadable `--compare` snapshot · `3` alert threshold hit.
    dataset no free dashboard gives away.
 
 No step above has been executed: nothing is published, no account was
-registered, nobody was contacted. Publishing, adding a payout address
-and any pricing decision are owner steps.
+registered, nobody was contacted. Publishing and any pricing decision
+are owner steps.
 
 ## AI disclosure / AI 披露
 
@@ -141,6 +176,21 @@ relying on it with real money.
 本项目由 AI 辅助开发（代码、测试与本文档），关键数据接口已于
 2026-12-18 实网验证；竞品价格来自公开网页，可能变动。涉及真实资金前
 请自行审查代码。本工具不构成投资建议。
+
+## Support / 捐赠支持
+
+If this tool saves you a subscription, donations in crypto are welcome:
+
+- **USDC / USDT on Base** (EVM): `0xA1F1941506de0ba53f35EEF613EEB40AB5a38CAf`
+- **USDT on TRON (TRC-20)**: `TDu5so5PQ1myMa8BCm77onFMkUWFXh3ie2`
+
+⚠️ Send only on the stated network: Base assets to the `0x…` address,
+TRC-20 USDT to the `T…` address. Assets sent on the wrong chain
+(e.g. TRC-20 to the EVM address, or ERC-20 to the TRON address) may
+be unrecoverable. Double-check the address and network before sending.
+
+捐赠请务必核对网络：Base 的 USDC/USDT 发到 `0x…` 地址，TRON（TRC-20）
+的 USDT 发到 `T…` 地址；错链转账可能无法找回。
 
 ## License
 
