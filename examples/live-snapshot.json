@@ -1,0 +1,241 @@
+{
+  "tool": "funding-spread",
+  "version": "0.1.0",
+  "generated_at_unix": 1797606176,
+  "venues_ok": [
+    "aster",
+    "dydx",
+    "gate",
+    "hyperliquid"
+  ],
+  "venue_errors": {},
+  "quotes": 1920,
+  "assumptions": {
+    "notional_usd": 10000.0,
+    "fee_bps_per_fill": 5.0,
+    "fills_round_trip": 4,
+    "max_basis_pct": 2.0
+  },
+  "spreads": [
+    {
+      "coin": "LUNC",
+      "short_venue": "gate",
+      "short_apr_pct": 10.95,
+      "long_venue": "hyperliquid",
+      "long_apr_pct": -359.02,
+      "spread_apr_pct": 369.97,
+      "daily_carry_usd": 101.3629,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.2,
+      "basis_pct": 0.0453,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "gate",
+        "hyperliquid"
+      ]
+    },
+    {
+      "coin": "BTW",
+      "short_venue": "gate",
+      "short_apr_pct": -917.22,
+      "long_venue": "aster",
+      "long_apr_pct": -1285.28,
+      "spread_apr_pct": 368.07,
+      "daily_carry_usd": 100.8408,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.2,
+      "basis_pct": 0.8514,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate"
+      ]
+    },
+    {
+      "coin": "EDEN",
+      "short_venue": "gate",
+      "short_apr_pct": 5.17,
+      "long_venue": "aster",
+      "long_apr_pct": -228.24,
+      "spread_apr_pct": 233.41,
+      "daily_carry_usd": 63.948,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.31,
+      "basis_pct": 0.0396,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate"
+      ]
+    },
+    {
+      "coin": "JELLYJELLY",
+      "short_venue": "aster",
+      "short_apr_pct": 217.57,
+      "long_venue": "gate",
+      "long_apr_pct": 10.95,
+      "spread_apr_pct": 206.62,
+      "daily_carry_usd": 56.6088,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.35,
+      "basis_pct": 0.0142,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate"
+      ]
+    },
+    {
+      "coin": "IDOL",
+      "short_venue": "aster",
+      "short_apr_pct": 165.84,
+      "long_venue": "gate",
+      "long_apr_pct": 10.95,
+      "spread_apr_pct": 154.89,
+      "daily_carry_usd": 42.4368,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.47,
+      "basis_pct": 0.1023,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate"
+      ]
+    },
+    {
+      "coin": "MEME",
+      "short_venue": "gate",
+      "short_apr_pct": 3.59,
+      "long_venue": "hyperliquid",
+      "long_apr_pct": -145.41,
+      "spread_apr_pct": 149.0,
+      "daily_carry_usd": 40.8231,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.49,
+      "basis_pct": 0.0292,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "gate",
+        "hyperliquid"
+      ]
+    },
+    {
+      "coin": "O",
+      "short_venue": "gate",
+      "short_apr_pct": -2422.78,
+      "long_venue": "aster",
+      "long_apr_pct": -2551.34,
+      "spread_apr_pct": 128.56,
+      "daily_carry_usd": 35.2224,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.57,
+      "basis_pct": 0.2819,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate"
+      ]
+    },
+    {
+      "coin": "APE",
+      "short_venue": "gate",
+      "short_apr_pct": -9.02,
+      "long_venue": "hyperliquid",
+      "long_apr_pct": -119.27,
+      "spread_apr_pct": 110.24,
+      "daily_carry_usd": 30.2038,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.66,
+      "basis_pct": 0.236,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "gate",
+        "hyperliquid"
+      ]
+    },
+    {
+      "coin": "INIT",
+      "short_venue": "gate",
+      "short_apr_pct": 10.95,
+      "long_venue": "hyperliquid",
+      "long_apr_pct": -77.08,
+      "spread_apr_pct": 88.03,
+      "daily_carry_usd": 24.1188,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.83,
+      "basis_pct": 0.1629,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate",
+        "hyperliquid"
+      ]
+    },
+    {
+      "coin": "TRUMP",
+      "short_venue": "aster",
+      "short_apr_pct": -27.31,
+      "long_venue": "hyperliquid",
+      "long_apr_pct": -115.33,
+      "spread_apr_pct": 88.02,
+      "daily_carry_usd": 24.1141,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.83,
+      "basis_pct": 0.0225,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate",
+        "hyperliquid"
+      ]
+    },
+    {
+      "coin": "MNT",
+      "short_venue": "hyperliquid",
+      "short_apr_pct": 4.51,
+      "long_venue": "gate",
+      "long_apr_pct": -80.68,
+      "spread_apr_pct": 85.19,
+      "daily_carry_usd": 23.3388,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.86,
+      "basis_pct": 0.1524,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "gate",
+        "hyperliquid"
+      ]
+    },
+    {
+      "coin": "FLOKI",
+      "short_venue": "hyperliquid",
+      "short_apr_pct": -69.75,
+      "long_venue": "gate",
+      "long_apr_pct": -154.8,
+      "spread_apr_pct": 85.05,
+      "daily_carry_usd": 23.301,
+      "round_trip_cost_usd": 20.0,
+      "break_even_days": 0.86,
+      "basis_pct": 0.13,
+      "basis_risk": false,
+      "extreme": false,
+      "venues": [
+        "aster",
+        "gate",
+        "hyperliquid"
+      ]
+    }
+  ],
+  "disclaimer": "Read-only market data. Not financial advice. Funding rates reset every interval."
+}

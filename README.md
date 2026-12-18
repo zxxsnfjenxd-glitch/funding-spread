@@ -1,0 +1,147 @@
+# funding-spread
+
+Cross-venue perpetual **funding-rate spread scanner**. Read-only,
+zero-dependency Python. Pulls public (no API key, no account) funding
+data from Hyperliquid, Gate.io, Aster and dYdX, normalizes each venue's
+funding interval (1h / 4h / 8h) onto one simple-APR scale, and ranks
+delta-neutral carry pairs — short the venue paying the highest funding,
+long the venue charging the lowest — with estimated daily carry,
+round-trip taker-fee cost, break-even days, a liquidity filter and a
+mark-price divergence (basis-risk) flag.
+
+跨所永续合约**资金费率价差扫描器**：只读、零依赖、无需 API key。
+把 Hyperliquid / Gate / Aster / dYdX 四个场所不同结算周期（1h/4h/8h）
+的资金费率统一成年化 APR，排出「在高费率所做空收钱、在低费率所做多」
+的中性套利对，并估算日收益、往返手续费、回本天数，带流动性过滤与
+标记价背离（基差风险）标记。
+
+## Why this exists / 为什么做这个
+
+Funding scanners are a proven paid category: as of Dec 2026, comparable
+tools charge roughly **US$19–35/month** (e.g. FundingView Premium
+$21.11/mo, Countroom Member $30/mo paid directly in crypto, ArbitrEq
+$35/mo; API tiers $79–499/mo). They are hosted dashboards that need an
+account. This tool is the opposite wedge: **self-hosted, no account, no
+keys, cron-friendly**, for traders/agents who want the raw ranked spread
+in their own pipeline. It is deliberately *not* another wallet-security
+or bounty tool (see sibling projects).
+
+资金费率扫描是已被验证的付费品类（2026 年 12 月同类工具约
+19–35 美元/月，API 档 79–499 美元/月，且已有直接收加密货币的先例）。
+差异化定位：自托管、免账号、免 key、可进 cron/流水线。
+
+## Usage / 用法
+
+```bash
+python3 funding_spread.py                      # live scan (4 venues)
+python3 funding_spread.py --top 10 --min-spread-apr 20
+python3 funding_spread.py --json --save snapshot.json   # snapshot = full ranking, not just --top
+python3 funding_spread.py --compare snapshot.json       # new / gone / persisting vs previous run
+python3 funding_spread.py --alert-apr 50       # exit 3 if a verified-clean pair >= 50% APR (cron alert)
+python3 funding_spread.py --notional 50000 --fee-bps 4 --min-volume 1000000
+python3 funding_spread.py --fixture examples/fixture.json   # offline demo
+python3 -m unittest discover -s tests          # 24 tests
+```
+
+Exit codes: `0` ok · `1` no venue reachable · `2` bad arguments or
+unreadable `--compare` snapshot · `3` alert threshold hit.
+
+## How the math works / 计算方式
+
+- APR = per-interval rate × (24 ÷ interval hours) × 365 × 100
+  (simple, non-compounded; 0.01%/8h → 10.95% APR).
+- Daily carry = notional × spread APR ÷ 365.
+- Round-trip cost = 4 taker fills (open+close, both legs) × `--fee-bps`.
+- Break-even days = round-trip cost ÷ daily carry.
+- Contract multipliers are canonicalized (`kPEPE` = `1000PEPE` = `PEPE`)
+  and mark prices divided accordingly before the basis check.
+- Legs with known 24h volume below `--min-volume` (default $100k) are
+  dropped; pairs whose marks diverge > `--max-basis-pct` (default 2%)
+  are flagged `!BASIS` and sorted last — extreme funding on a dead or
+  dislocated book is the classic trap in this market.
+- Carry is only paid at settlement, so each pair reports the venue-
+  reported next settlement of both legs (`short_next_funding_unix` /
+  `long_next_funding_unix`, Gate `funding_next_apply`, Aster
+  `nextFundingTime`) and `hours_to_next_settlement`; a reported time
+  already in the past is flagged `!STALE` (stale data). Hyperliquid/dYdX
+  payloads carry no such field, so their legs report `null` — unknown,
+  never synthesized.
+- Pairs whose basis cannot be checked (a leg has no mark) are flagged
+  `!NOBASIS`, sorted between clean and `!BASIS` pairs, and never trigger
+  `--alert-apr`: unverifiable is not verified-clean. Each pair also
+  reports `min_leg_volume_usd` / `volume_unknown` (unknown-volume legs
+  pass `--min-volume` unverified, and now say so).
+- `--save` writes the **full** ranking (`spreads_total` included);
+  `--compare <snapshot>` diffs the current run against it by
+  (coin, short venue, long venue) — new / gone / persisting with spread
+  delta in percentage points. Persistence across runs is the cheapest
+  signal that a spread is real carry, not a one-interval blip.
+
+## Verified / 已验证（2026-12-18）
+
+- 24 unit tests pass (APR normalization, multiplier handling incl. the
+  KAVA-not-kAVA edge case, parsers incl. next-settlement fields,
+  direction/carry/break-even math, basis flagging incl. unknown-basis
+  ordering and alert exclusion, liquidity filter, duplicate-listing
+  choice, snapshot compare, CLI exit codes and argument validation).
+- Live run from the build machine (v0.1): all 4 venues OK, 1,920 quotes,
+  ranked table produced; snapshot in `examples/live-snapshot.json`.
+- Live run v0.2 (2026-12-18): 4 venues OK, 1,920 quotes, 108 spreads in
+  the saved full ranking; venue-reported next settlement known for
+  105/108 pairs; `--compare` against the just-saved snapshot correctly
+  reported 108 persisting, 0 new, 0 gone.
+- Binance (HTTP 451) and Bybit (HTTP 403) public endpoints were blocked
+  from this network, so they are **not** included yet — adding them is
+  a parser + fixture away and is the first roadmap item.
+
+## Limitations / 局限（请如实理解）
+
+- **Not financial advice.** Funding resets every interval; a spread can
+  vanish or invert before the next settlement. APR is an annualization
+  of one interval, not a forecast or a promise of carry.
+- No order-book depth/slippage model yet: carry is gross of slippage,
+  borrow/margin costs, transfer fees and liquidation risk on either leg.
+- Taker fee is a single configurable assumption, not per-venue VIP tiers.
+- Next-settlement times are only as good as venue payloads: Gate/Aster
+  report them, Hyperliquid/dYdX legs are `null`; `hours_to_next_settlement`
+  is the earlier *known* leg, so with one unknown leg the true first
+  settlement may be sooner.
+- Same ticker ≠ guaranteed same asset on every venue; the basis flag
+  catches price dislocation, not asset-identity fraud. Verify before
+  trading.
+- The tool never holds keys and cannot place orders — execution is
+  entirely the user's own responsibility.
+
+## Monetization path / 变现路径
+
+1. **Open-source core (this repo)** — build trust/stars; crypto donation
+   address to be added by the owner at publish time (placeholder:
+   `<OWNER_TO_FILL_AT_PUBLISH>`).
+2. **Hosted alert/API tier paid in USDC** — e.g. per-call x402 pricing
+   or a flat monthly USDC subscription for threshold alerts + historical
+   spread snapshots (the `--save` snapshot format is the seed of the
+   dataset). Comparable hosted tools charge $19–35/mo; a self-hosted
+   free core plus paid hosted alerts matches how this niche already pays.
+3. **Dataset** — accumulated timestamped spread snapshots (which pairs
+   persisted, realized vs. quoted carry) become a sellable backtest
+   dataset no free dashboard gives away.
+
+No step above has been executed: nothing is published, no account was
+registered, nobody was contacted. Publishing, adding a payout address
+and any pricing decision are owner steps.
+
+## AI disclosure / AI 披露
+
+This project was built with AI assistance (code, tests and this README
+drafted by an AI agent, with live-endpoint verification runs recorded
+above). Market facts and competitor pricing were checked against public
+web sources on 2026-12-18 and may change. Review the code before
+relying on it with real money.
+
+本项目由 AI 辅助开发（代码、测试与本文档），关键数据接口已于
+2026-12-18 实网验证；竞品价格来自公开网页，可能变动。涉及真实资金前
+请自行审查代码。本工具不构成投资建议。
+
+## License
+
+MIT — see `LICENSE`.
