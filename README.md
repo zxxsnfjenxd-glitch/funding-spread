@@ -48,7 +48,7 @@ python3 funding_spread.py --watch 300 --alert-net-apr 30   # monitor; pages only
 python3 funding_spread.py --alert-apr 50       # exit 3 if a verified-clean pair >= 50% gross APR (cron alert)
 python3 funding_spread.py --notional 50000 --fee-bps 4 --min-volume 1000000
 python3 funding_spread.py --fixture examples/fixture.json   # offline demo
-python3 -m unittest discover -s tests          # 42 tests
+python3 -m unittest discover -s tests          # 47 tests
 ```
 
 Exit codes: `0` ok · `1` no venue reachable · `2` bad arguments,
@@ -126,6 +126,13 @@ unreadable `--fixture`/`--compare`, or unwritable `--save` ·
   reported 108 persisting, 0 new, 0 gone.
 - Live run v0.3 (2026-12-19): 4 venues OK, 1,920 quotes, 114 spreads,
   zero pairs on assumed intervals / stale settlements / unknown volume.
+- v0.5.1 (2026-12-19): hardening — funding intervals below 15 minutes
+  are rejected as unit mix-ups (a corrupt 1-second Gate interval used
+  to annualize to millions of percent APR and could alert; at the
+  extreme APR went `inf` and poisoned the JSON snapshot), JSON
+  `true` is no longer read as the price/volume/timestamp `1`, and
+  phantom tickers (`_USDT`, `1000_USDT`) no longer form a coin.
+  47 tests pass.
 - v0.5 (2026-12-19): Telegram bot alerts (`--webhook-format telegram`
   + `--telegram-chat-id`, env `FUNDING_SPREAD_TELEGRAM_CHAT_ID`);
   42 tests pass; telegram-format delivery verified end-to-end against
@@ -141,6 +148,33 @@ unreadable `--fixture`/`--compare`, or unwritable `--save` ·
 - Binance (HTTP 451) and Bybit (HTTP 403) public endpoints were blocked
   from this network, so they are **not** included yet — adding them is
   a parser + fixture away and is the first roadmap item.
+
+## FAQ
+
+- **A pair shows a huge APR but `--alert-apr` didn't fire (exit 0).**
+  Alerts only fire on verified-clean pairs. Check the flags:
+  `!BASIS` (leg marks diverge), `!NOBASIS` (a leg has no mark),
+  `!STALE` (reported settlement already past), `!INT` (interval was
+  assumed 8h, so the APR scale is unverified), or unknown leg volume
+  while `--min-volume` is set. The pair is still listed, just never
+  paged on — unverifiable is not verified-clean.
+- **Why is net APR so much lower than gross?** Round-trip cost
+  (4 fills × fee+slippage) is amortized over `--hold-days`
+  (default 7). A 1-day churn pays the same fees for 1/7 the carry;
+  try `--hold-days 1` to see which pairs survive daily rotation,
+  and set `--venue-fee-bps` to your actual taker tiers.
+- **Cron alerting:** `python3 funding_spread.py --alert-net-apr 30`
+  exits `3` when a clean pair crosses, `0` otherwise, `1` if no
+  venue was reachable — so `|| notify` distinguishes "spread found"
+  from "network down" by exit code. Add `--webhook-url` for push,
+  or `--watch 300` to page only on newly-crossing pairs.
+- **Offline / reproducible runs:** `--fixture examples/fixture.json`
+  runs the full pipeline on bundled raw payloads; `--save snap.json`
+  then `--compare snap.json` on the next run shows new / gone /
+  persisting pairs. Persistence across runs is the cheapest signal
+  a spread is real carry, not a one-interval blip.
+- **Does it need an account or API key?** No. Public endpoints only,
+  read-only; it cannot place orders or move funds.
 
 ## Limitations / 局限（请如实理解）
 

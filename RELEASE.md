@@ -15,6 +15,10 @@
 - **默认分支**：`main`；建议开启 Issues，关闭 Wiki/Projects
 
 ## CHANGELOG 追加
+### v0.5.1 — 2026-12-19
+- 边界修复：结算周期下限 15 分钟（Gate funding_interval=1 秒/Aster 0.0001h 这类单位错位此前年化出百万级 APR 且可触发告警，极端时 APR=inf 毒化 JSON 快照）；JSON true 不再被当作价格/成交量/时间戳 1；`_USDT`/`1000_USDT` 等幻影币种不再成对；find_spreads/compare 的 now 非有限值干净报错
+- README 补 FAQ（告警为何不触发、net 与 gross 差、cron 退出码、离线 fixture）
+- 测试 42→47 全过，fixture 离线冒烟正常
 ### v0.5.0 — 2026-12-19
 - Telegram 告警：--webhook-format telegram + --telegram-chat-id（或环境变量 FUNDING_SPREAD_TELEGRAM_CHAT_ID），用户自有 bot 的 sendMessage 端点，token 只在用户自己的 URL 里；配置错误启动即报错
 - 测试 39→42 全过；telegram 格式对本地接收端端到端验通（未用真实 bot token）；实网扫描 Gate/Aster/dYdX 正常、Hyperliquid 截断重试后报 venue error 其余照常排行

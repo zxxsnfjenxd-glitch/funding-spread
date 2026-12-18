@@ -611,3 +611,60 @@ class TestTelegramAlerts(unittest.TestCase):
             with redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     fs.main(argv)
+
+
+class TestV051Hardening(unittest.TestCase):
+    """v0.5.1: interval floor, bool-is-not-a-number, phantom coins."""
+
+    def test_tiny_interval_rows_skipped_not_annualized(self):
+        # Gate funding_interval is seconds: 1s is a unit mix-up, and
+        # annualizing it gave millions of percent APR that could alert.
+        gate = fs.parse_gate([
+            {"name": "BTC_USDT", "funding_rate": 0.001,
+             "funding_interval": 1, "mark_price": 100},
+            {"name": "ETH_USDT", "funding_rate": 0.001,
+             "funding_interval": 1800, "mark_price": 100}])
+        self.assertEqual([q.coin for q in gate], ["ETH"])  # 0.5h ok
+        aster = fs.parse_aster(
+            [{"symbol": "BTCUSDT", "lastFundingRate": 0.001,
+              "markPrice": "100"}],
+            [{"symbol": "BTCUSDT", "fundingIntervalHours": 0.0001}])
+        self.assertEqual(aster, [])
+        with self.assertRaises(ValueError):
+            fs.Quote("gate", "BTC", 0.001, 1e-9)  # was APR=inf
+
+    def test_bool_is_not_a_price_volume_or_timestamp(self):
+        q = fs.Quote("gate", "BTC", 0.001, 8, mark=True,
+                     volume24h_usd=True, next_funding_unix=True)
+        self.assertIsNone(q.mark)
+        self.assertIsNone(q.volume24h_usd)
+        self.assertIsNone(q.next_funding_unix)
+        with self.assertRaises(ValueError):
+            fs.Quote("gate", "BTC", 0.001, True)
+
+    def test_phantom_coins_skipped_on_every_venue(self):
+        self.assertEqual(fs.parse_gate([
+            {"name": "_USDT", "funding_rate": 0.001,
+             "funding_interval": 28800},
+            {"name": "1000_USDT", "funding_rate": 0.001,
+             "funding_interval": 28800}]), [])
+        self.assertEqual(fs.parse_aster(
+            [{"symbol": "1000USDT", "lastFundingRate": 0.001}]), [])
+        self.assertEqual(fs.parse_dydx({"markets": {
+            "1000-USD": {"status": "ACTIVE",
+                         "nextFundingRate": 0.001}}}), [])
+        self.assertEqual(fs.parse_hyperliquid(
+            [{"universe": [{"name": "1000"}]},
+             [{"funding": 0.001}]]), [])
+
+    def test_nonfinite_now_rejected(self):
+        qs = [fs.Quote("gate", "BTC", 0.001, 8, mark=100),
+              fs.Quote("aster", "BTC", 0.0, 8, mark=100)]
+        with self.assertRaises(ValueError):
+            fs.find_spreads(qs, now=float("nan"))
+        with self.assertRaises(ValueError):
+            fs.compare_snapshots({"spreads": []}, [], now=float("inf"))
+
+    def test_string_interval_rejected_cleanly(self):
+        with self.assertRaises(ValueError):
+            fs.Quote("gate", "BTC", 0.001, "8h")

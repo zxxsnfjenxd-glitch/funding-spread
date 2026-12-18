@@ -37,8 +37,8 @@ import sys
 import time
 import urllib.request
 
-VERSION = "0.5.0"
-USER_AGENT = "funding-spread/0.5 (read-only public market data)"
+VERSION = "0.5.1"
+USER_AGENT = "funding-spread/0.5.1 (read-only public market data)"
 
 # ---------------------------------------------------------------------------
 # Symbol normalization
@@ -71,6 +71,16 @@ def canonical_symbol(raw):
     return s.upper(), 1
 
 
+def _valid_coin(coin):
+    """Canonical ticker must contain a letter.
+
+    Corrupt rows like Gate "_USDT" / "1000_USDT" canonicalize to "" /
+    "1000"; without this they formed a phantom coin that could pair
+    across venues. Real tickers are alphanumeric with a letter.
+    """
+    return bool(coin) and any(ch.isalpha() for ch in coin)
+
+
 def apr_from_rate(rate, interval_hours):
     """Simple (non-compounded) APR in percent for a per-interval rate."""
     if interval_hours <= 0:
@@ -86,10 +96,19 @@ MAX_ABS_RATE = 1.0
 # Funding intervals run 1h-8h in practice; a week is a generous ceiling
 # that still catches unit mix-ups (seconds read as hours and friends).
 MAX_INTERVAL_H = 24.0 * 7
+# Floor as well as ceiling: a corrupt/unit-mixed interval (Gate
+# funding_interval=1 second, Aster fundingIntervalHours=0.0001)
+# annualizes a normal rate to millions of percent APR -- finite
+# enough to rank and alert, or, at the extreme, inf that poisons
+# the JSON snapshot. Real intervals are >= 1h; 15 minutes is a
+# generous floor that still catches the mix-up.
+MIN_INTERVAL_H = 0.25
 
 
 def _clean_positive(value):
-    """Finite float > 0, else None (unknown)."""
+    """Finite float > 0, else None (unknown). JSON true is not 1."""
+    if isinstance(value, bool):
+        return None
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -98,6 +117,8 @@ def _clean_positive(value):
 
 
 def _clean_nonnegative(value):
+    if isinstance(value, bool):
+        return None
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -115,9 +136,12 @@ class Quote:
         if (not isinstance(rate, (int, float)) or isinstance(rate, bool)
                 or not math.isfinite(rate) or abs(rate) > MAX_ABS_RATE):
             raise ValueError(f"implausible funding rate: {rate!r}")
-        if (_clean_positive(interval_h) is None
-                or interval_h > MAX_INTERVAL_H):
+        cleaned_interval = _clean_positive(interval_h)
+        if (cleaned_interval is None
+                or cleaned_interval < MIN_INTERVAL_H
+                or cleaned_interval > MAX_INTERVAL_H):
             raise ValueError(f"implausible interval_h: {interval_h!r}")
+        interval_h = cleaned_interval
         self.venue = venue
         self.coin = coin
         self.rate = float(rate)
@@ -203,6 +227,8 @@ def parse_hyperliquid(payload):
         if rate is None or not isinstance(name, str) or not name.strip():
             continue
         coin, mult = canonical_symbol(name)
+        if not _valid_coin(coin):
+            continue
         mark = _clean_positive(ctx.get("markPx"))
         out.append(Quote("hyperliquid", coin, rate, 1.0,
                          mark=mark / mult if mark else None,
@@ -245,10 +271,14 @@ def parse_gate(payload, tickers_payload=None):
             interval_h, assumed = 8.0, True
         else:
             interval_s = _clean_positive(c.get("funding_interval"))
-            if interval_s is None or interval_s / 3600.0 > MAX_INTERVAL_H:
+            if interval_s is None or not (MIN_INTERVAL_H
+                                          <= interval_s / 3600.0
+                                          <= MAX_INTERVAL_H):
                 continue
             interval_h, assumed = interval_s / 3600.0, False
         coin, mult = canonical_symbol(name[:-len("_USDT")])
+        if not _valid_coin(coin):
+            continue
         mark = _clean_positive(c.get("mark_price"))
         out.append(Quote("gate", coin, rate, interval_h,
                          mark=mark / mult if mark else None,
@@ -282,7 +312,8 @@ def parse_aster(premium_payload, funding_info_payload=None,
                 continue
             h = _clean_positive(row.get("fundingIntervalHours"))
             intervals[row["symbol"]] = \
-                h if h is not None and h <= MAX_INTERVAL_H else None
+                h if h is not None and MIN_INTERVAL_H <= h \
+                <= MAX_INTERVAL_H else None
     out = []
     for row in premium_payload:
         if not isinstance(row, dict):
@@ -301,6 +332,8 @@ def parse_aster(premium_payload, funding_info_payload=None,
         else:
             interval_h, assumed = 8.0, True
         coin, mult = canonical_symbol(sym[:-len("USDT")])
+        if not _valid_coin(coin):
+            continue
         mark = _clean_positive(row.get("markPrice"))
         out.append(Quote("aster", coin, rate, interval_h,
                          mark=mark / mult if mark else None,
@@ -327,6 +360,8 @@ def parse_dydx(payload):
         if rate is None:
             continue
         coin, mult = canonical_symbol(ticker[:-len("-USD")])
+        if not _valid_coin(coin):
+            continue
         mark = _clean_positive(m.get("oraclePrice"))
         out.append(Quote("dydx", coin, rate, 1.0,
                          mark=mark / mult if mark else None,
@@ -437,6 +472,10 @@ def find_spreads(quotes, notional=10000.0, fee_bps_per_fill=5.0,
     """
     if now is None:
         now = time.time()
+    elif _f(now) is None:
+        # NaN now made hours_to_next_settlement NaN, which then
+        # crashed --json/--save (allow_nan=False) mid-scan.
+        raise ValueError("now must be a finite unix timestamp")
     for label, value in (("notional", notional),
                          ("fee_bps_per_fill", fee_bps_per_fill),
                          ("max_basis_pct", max_basis_pct),
@@ -565,6 +604,8 @@ def compare_snapshots(prev, rows, now=None):
     """
     if now is None:
         now = time.time()
+    elif _f(now) is None:
+        raise ValueError("now must be a finite unix timestamp")
     if not isinstance(prev, dict) or not isinstance(prev.get("spreads"), list):
         raise ValueError("not a funding-spread snapshot (no spreads list)")
     if prev.get("tool") not in (None, "funding-spread"):
